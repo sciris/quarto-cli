@@ -239,7 +239,7 @@ local quarto_init_filters = {
   { name = "init-metadata-resource-refs", filter = combineFilters({
     file_metadata(),
     resourceRefs()
-  })},
+  }), traverser = 'jog' },
   { name = "init-knitr-syntax-fixup", filter = filterIf(
       -- only do those fix-up when we know computation engine was knitr
       function() return param("execution-engine") == "knitr" end, 
@@ -454,7 +454,9 @@ local quarto_post_filters = {
   },
   { name = "post-ipynb",
     filters = ipynb(),
-    traverser = 'jog',
+    -- default walk: this used to declare jog, which coalesce_filters ignored
+    -- for `filters` lists, so it never ran under jog (lightbox and dashboard
+    -- break under it; the others are untested)
   },
   { name = "post-figureCleanupCombined",
     filter = combineFilters{
@@ -510,10 +512,14 @@ local quarto_post_filters = {
     traverser = 'jog',
   },
   { name = "post-render-typst", filters = render_typst(),
-    traverser = 'jog',
+    -- default walk: this used to declare jog, which coalesce_filters ignored
+    -- for `filters` lists, so it never ran under jog (lightbox and dashboard
+    -- break under it; the others are untested)
   },
   { name = "post-render-dashboard", filters = render_dashboard(),
-    traverser = 'jog',
+    -- default walk: this used to declare jog, which coalesce_filters ignored
+    -- for `filters` lists, so it never ran under jog (lightbox and dashboard
+    -- break under it; the others are untested)
   },
 
   { name = "post-ojs", filter = ojs(),
@@ -541,7 +547,9 @@ local quarto_post_filters = {
   -- format fixups post rendering
   { name = "post-render-latex-fixups",
     filters = render_latex_fixups(),
-    traverser = 'jog',
+    -- default walk: this used to declare jog, which coalesce_filters ignored
+    -- for `filters` lists, so it never ran under jog (lightbox and dashboard
+    -- break under it; the others are untested)
   },
   { name = "post-render-docx-fixups",
     filter = render_docx_fixups(),
@@ -577,7 +585,9 @@ local quarto_post_filters = {
   },
   { name = "post-render-email",
     filters = render_email(),
-    traverser = 'jog',
+    -- default walk: this used to declare jog, which coalesce_filters ignored
+    -- for `filters` lists, so it never ran under jog (lightbox and dashboard
+    -- break under it; the others are untested)
   },
   { name = "post-render-pptx-fixups",
     filter = render_pptx_fixups(),
@@ -649,7 +659,9 @@ local quarto_layout_filters = {
   { name = "layout-lightbox",
     filters = lightbox(),
     flags = { "has_lightbox" },
-    traverser = 'jog',
+    -- default walk: this used to declare jog, which coalesce_filters ignored
+    -- for `filters` lists, so it never ran under jog (lightbox and dashboard
+    -- break under it; the others are untested)
   },
   { name = "layout-columns-preprocess",
     filter = columns_preprocess(),
@@ -727,7 +739,7 @@ tappend(quarto_filter_list, quarto_pre_filters)
 if enableCrossRef then
   tappend(quarto_filter_list, quarto_crossref_filters)
 end
-table.insert(quarto_filter_list, { name = "post-quarto", filter = file_metadata() }) -- entry point for user filters
+table.insert(quarto_filter_list, { name = "post-quarto", filter = file_metadata(), traverser = 'jog' }) -- entry point for user filters
 table.insert(quarto_filter_list, { name = "pre-render", filter = {} }) -- entry point for user filters
 tappend(quarto_filter_list, quarto_layout_filters)
 tappend(quarto_filter_list, quarto_post_filters)

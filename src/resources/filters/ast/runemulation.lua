@@ -185,7 +185,8 @@ function run_as_extended_ast(specTable)
           table.insert(finalResult, {
             filter = innerV,
             name = innerV._filter_name,
-            flags = v.flags
+            flags = v.flags,
+            traverser = v.traverser
           })
         end
       else
