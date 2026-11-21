@@ -182,6 +182,13 @@ local function readqmd(txt, opts)
     return el
   end
 
+  -- The walk below only undoes the shortcode encoding and the tag escaping,
+  -- so skip it (a full traversal) when the text has neither
+  if next(tags) == nil and
+     not (txt or ""):find("b58fc729-690b-4000-b19f-365a4093b2ff", 1, true) then
+    return pandoc.read(txt or "", flavor, opts)
+  end
+
   local doc = pandoc.read(txt or "", flavor, opts):walk {
     CodeBlock = function (cb)
       cb.classes = cb.classes:map(restore_invalid_tags)

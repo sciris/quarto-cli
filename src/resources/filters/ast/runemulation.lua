@@ -49,6 +49,13 @@ end
 
 local function run_emulated_filter_chain(doc, filters, afterFilterPass, profiling)
   init_trace(doc)
+  -- Traversals can skip inlines when the document has no notes (see jog.lua).
+  -- One native walk (cheap: it never leaves Haskell for non-Note nodes)
+  -- tells us up front; pandoc.Note and pandoc.read keep it current after.
+  if flags.notes_known == nil and doc.walk ~= nil then
+    doc:walk({ Note = function(n) flags.has_notes = true return nil end })
+    flags.notes_known = true
+  end
   local filter_times = os.getenv("QUARTO_FILTER_TIMES")
   for i, v in ipairs(filters) do
     local filter_start = filter_times and os.clock()

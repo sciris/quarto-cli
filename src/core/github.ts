@@ -13,7 +13,13 @@ import { isHttpUrl } from "./url.ts";
 import { GitHubContext } from "./github-types.ts";
 import { gitBranchExists } from "./git.ts";
 
-export async function gitHubContext(dir: string) {
+// Pass `checkPages: false` to skip the gh-pages lookup, which needs a network
+// round trip to the remote, when only the URLs are needed.
+export async function gitHubContext(
+  dir: string,
+  options?: { checkPages?: boolean },
+) {
+  const checkPages = options?.checkPages ?? true;
   // establish dir
   const context: GitHubContext = {
     git: false,
@@ -46,7 +52,7 @@ export async function gitHubContext(dir: string) {
         context.originUrl = result.stdout?.trim();
 
         // check for a gh-pages branch
-        const ghPagesRemote = await execProcess({
+        const ghPagesRemote = !checkPages ? undefined : await execProcess({
           cmd: "git",
           args: [
             "ls-remote",
@@ -59,8 +65,8 @@ export async function gitHubContext(dir: string) {
           stderr: "piped",
         });
 
-        context.ghPagesRemote = ghPagesRemote.success;
-        if (!ghPagesRemote.success) {
+        context.ghPagesRemote = ghPagesRemote?.success;
+        if (ghPagesRemote && !ghPagesRemote.success) {
           // when no gh-pages branch on remote, check local to avoid creation error
           // as if local branch exists, we don't want to create a new one
           // https://git-scm.com/docs/git-ls-remote#Documentation/git-ls-remote.txt---exit-code

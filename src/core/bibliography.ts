@@ -17,6 +17,9 @@ import { FAILSAFE_SCHEMA, loadAll, Type } from "yaml";
 
 import { execProcess } from "./process.ts";
 import { pandocBinaryPath } from "./resources.ts";
+import { quartoCacheDir } from "./appdirs.ts";
+import { md5HashSync } from "./hash.ts";
+import { quartoConfig } from "./quarto.ts";
 
 // Keeps every scalar as written and, like pandoc, accepts any tag (!!int,
 // !custom, ...) by keeping the untagged value
@@ -89,6 +92,22 @@ export async function renderBibTex(entry: CSL) {
   }
 }
 
+function cslJsonCacheFile(absBiblioPath: string) {
+  try {
+    const st = Deno.statSync(absBiblioPath);
+    const key = [
+      absBiblioPath,
+      st.size,
+      st.mtime?.getTime(),
+      quartoConfig.version(),
+      pandocBinaryPath(),
+    ].join("|");
+    return join(quartoCacheDir("csljson"), md5HashSync(key) + ".json");
+  } catch {
+    return undefined;
+  }
+}
+
 export async function renderToCSLJSON(
   dir: string,
   biblios: string[],
@@ -102,6 +121,19 @@ export async function renderToCSLJSON(
       ? biblioPath
       : join(Deno.cwd(), biblioPath);
     const ext = extname(biblioPath).toLowerCase();
+
+    // Converting a bibliography runs pandoc, so cache the result per file
+    // (keyed by path, size and mtime) across renders
+    const cacheFile = cslJsonCacheFile(absBiblioPath);
+    if (cacheFile) {
+      try {
+        bibloEntries.push(...JSON.parse(Deno.readTextFileSync(cacheFile)));
+        continue;
+      } catch {
+        // cache miss
+      }
+    }
+
     const cmd = [pandocBinaryPath()];
     let stdin: string | undefined;
     if (ext === ".json") {
@@ -146,6 +178,13 @@ export async function renderToCSLJSON(
       if (result.stdout) {
         const entries = JSON.parse(result.stdout);
         bibloEntries.push(...entries);
+        if (cacheFile) {
+          try {
+            Deno.writeTextFileSync(cacheFile, result.stdout);
+          } catch {
+            // caching is best-effort
+          }
+        }
       }
     } else {
       throw new Error(

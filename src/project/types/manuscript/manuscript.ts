@@ -368,7 +368,9 @@ export const manuscriptProjectType: ProjectType = {
         let baseUrl = manuscriptConfig[kManuscriptUrl];
         if (baseUrl === undefined) {
           try {
-            const ghContext = await gitHubContext(options.project.dir);
+            const ghContext = await gitHubContext(options.project.dir, {
+              checkPages: false,
+            });
             baseUrl = ghContext.siteUrl;
           } catch (e) {
             // git ls-remote failed (credentials, network, host key, etc.) - don't block rendering
@@ -699,7 +701,9 @@ export const manuscriptProjectType: ProjectType = {
   },
 };
 
-const codeHintRegexes = [/`+{[^\.]+.*}/, /.*"cell_type"\s*:\s*"code".*/];
+// Same matches as /`+{[^\.]+.*}/ and /.*"cell_type"\s*:\s*"code".*/, without
+// the leading .* that makes each test scan every line quadratically
+const codeHintRegexes = [/`\{[^.].*\}/, /"cell_type"\s*:\s*"code"/];
 const hasComputations = async (file: string) => {
   const reader = await Deno.open(file);
   try {

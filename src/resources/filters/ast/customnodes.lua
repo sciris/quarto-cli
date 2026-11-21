@@ -196,7 +196,22 @@ function run_emulated_filter(doc, filter, traverser)
     return nil
   end
 
-  function wrapped_filter.Span(node)
+  -- The Span wrapper only does work for filters that handle Spans or inline
+  -- custom nodes. Leaving it out otherwise lets traversals skip inlines.
+  local handles_inlines = filter.Span ~= nil or filter.CustomInline ~= nil or
+    filter.Custom ~= nil
+  if not handles_inlines then
+    for k, _ in pairs(filter) do
+      local handler = state.handlers.by_ast_name[k]
+      if handler ~= nil and handler.kind ~= "Block" then
+        handles_inlines = true
+        break
+      end
+    end
+  end
+
+  if handles_inlines then
+   function wrapped_filter.Span(node)
     if is_custom_node(node) then
       local custom_data, t, kind = _quarto.ast.resolve_custom_data(node)
       -- only follow through if node matches the expected kind
@@ -215,6 +230,7 @@ function run_emulated_filter(doc, filter, traverser)
       return filter.Span(node)
     end
     return nil
+   end
   end
 
   if is_custom then

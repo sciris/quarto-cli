@@ -53,6 +53,17 @@ local leaf_node_tags = {
   Str = true,
 }
 
+--- The leaf tags above that are inlines (the rest are blocks).
+local inline_leaf_tags = {
+  Code = true,
+  LineBreak = true,
+  Math = true,
+  RawInline = true,
+  Space = true,
+  SoftBreak = true,
+  Str = true,
+}
+
 --- Set of Block and Inline tags that have nested items in `.contents` only.
 local content_only_node_tags = {
   -- Blocks with Blocks content
@@ -83,11 +94,46 @@ local content_only_node_tags = {
   Note = true,
 }
 
+--- Blocks whose only children are inlines.
+local inline_content_block_tags = {
+  Para = true,
+  Plain = true,
+  Header = true,
+  LineBlock = true,
+}
+
+--- Filter keys that need a traversal to visit inlines.
+local inline_filter_keys = {
+  Inline = true, Inlines = true,
+  Cite = true, Code = true, Emph = true, Image = true, LineBreak = true,
+  Link = true, Math = true, Note = true, Quoted = true, RawInline = true,
+  SmallCaps = true, SoftBreak = true, Space = true, Span = true, Str = true,
+  Strikeout = true, Strong = true, Subscript = true, Superscript = true,
+  Underline = true,
+}
+
+--- Whether a traversal with this filter can skip the inline children of
+--- blocks. Inlines can only hold blocks inside notes, so this is safe when
+--- the filter handles no inlines and the document has no notes. The filter
+--- chain checks for notes up front (runemulation.lua); until then, don't skip.
+local function can_skip_inlines (filter)
+  local flags = rawget(_G, 'flags')
+  if type(flags) ~= 'table' or not flags.notes_known or flags.has_notes then
+    return false
+  end
+  for key in pairs(filter) do
+    if inline_filter_keys[key] then
+      return false
+    end
+  end
+  return true
+end
+
 --- Apply the filter on the nodes below the given element.
-local function recurse (element, tp, jogger)
+local function recurse (element, tp, jogger, skip_inlines, skippable)
   tp = tp or ptype(element)
   local tag = element.tag
-  if leaf_node_tags[tag] then
+  if leaf_node_tags[tag] or (skip_inlines and inline_content_block_tags[tag]) then
     -- do nothing, cannot traverse any deeper
   elseif tp == 'table' then
     for key, value in pairs(element) do
@@ -123,42 +169,55 @@ local function recurse (element, tp, jogger)
     element.body    = jogger(element.body)
   elseif tp == 'Blocks' or tp == 'Inlines' then
     local expected_itemtype = tp == 'Inlines' and 'Inline' or 'Block'
-    local pos = 0
-    local filtered_index = 1
-    local filtered_items = element:map(function (x)
-        return jogger(x)
-    end)
-    local item = filtered_items[filtered_index]
-    local itemtype
+    -- Items are mostly leaves (Str, Space, ...) that the filter doesn't
+    -- handle: pass over those without a call, and only rebuild the list
+    -- once some item comes back changed.
+    local out = nil
+    local i = 1
+    local item = element[1]
     while item ~= nil do
-      itemtype = ptype(item)
-      if itemtype ~= tp and itemtype ~= expected_itemtype then
-        -- neither the list type nor the list's item type. Try to convert.
-        item = pandoc[tp](item)
-        itemtype = tp
-      end
-      if itemtype == tp then
-        local sublist_index = 1
-        local sublistitem = item[sublist_index]
-        while sublistitem ~= nil do
-          pos = pos + 1
-          element[pos]  = sublistitem
-          sublist_index = sublist_index + 1
-          sublistitem   = item[sublist_index]
-        end
+      local result
+      local mt = skippable and debug_getmetatable(item)
+      if mt and mt.__name == expected_itemtype and skippable[item.tag] then
+        result = item
       else
-        -- not actually a sublist, just an element
-        pos = pos + 1
-        element[pos] = item
+        result = jogger(item)
       end
-      filtered_index = filtered_index + 1
-      item = filtered_items[filtered_index]
+      if out == nil and not rawequal(result, item) then
+        out = {}
+        for j = 1, i - 1 do
+          out[j] = element[j]
+        end
+      end
+      if out ~= nil then
+        local resulttype = ptype(result)
+        if resulttype ~= tp and resulttype ~= expected_itemtype then
+          -- neither the list type nor the list's item type. Try to convert.
+          result = pandoc[tp](result)
+          resulttype = tp
+        end
+        if resulttype == tp then
+          for _, sublistitem in ipairs(result) do
+            out[#out + 1] = sublistitem
+          end
+        else
+          out[#out + 1] = result
+        end
+      end
+      i = i + 1
+      item = element[i]
     end
-    -- unset remaining indices if the new list is shorter than the old
-    pos = pos + 1
-    while element[pos] do
-      element[pos] = nil
-      pos = pos + 1
+    if out ~= nil then
+      local n = #out
+      for j = 1, n do
+        element[j] = out[j]
+      end
+      -- unset remaining indices if the new list is shorter than the old
+      local pos = n + 1
+      while element[pos] ~= nil do
+        element[pos] = nil
+        pos = pos + 1
+      end
     end
   elseif tp == 'List' then
     local i, item = 1, element[1]
@@ -200,6 +259,16 @@ end
 
 local function make_jogger (filter, context)
   local is_topdown = filter.traverse == 'topdown'
+  local skip_inlines = can_skip_inlines(filter)
+  -- Leaf tags this filter has no function for; list traversal passes over
+  -- these items directly. (Context isn't needed: no function runs on them.)
+  local skippable = {}
+  for tag in pairs(leaf_node_tags) do
+    local generic = inline_leaf_tags[tag] and filter.Inline or filter.Block
+    if filter[tag] == nil and generic == nil then
+      skippable[tag] = true
+    end
+  end
   local jogger
 
   jogger = function (element)
@@ -211,18 +280,18 @@ local function make_jogger (filter, context)
     if non_joggable_types[tp] then
       result = element
     elseif tp == 'table' then
-      result = recurse(element, tp, jogger)
+      result = recurse(element, tp, jogger, skip_inlines, skippable)
     else
       local fn = get_filter_function(element, filter, tp)
       if is_topdown then
         result, continue = run_filter_function(fn, element, context)
         if continue ~= false then
           -- recurse on the original element, but discard the result.
-          recurse(element, tp, jogger)
+          recurse(element, tp, jogger, skip_inlines, skippable)
         end
         return result
       else
-        element = recurse(element, tp, jogger)
+        element = recurse(element, tp, jogger, skip_inlines, skippable)
         result = run_filter_function(fn, element, context)
       end
     end

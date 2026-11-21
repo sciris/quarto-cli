@@ -7,6 +7,23 @@
 
 flags = {}
 
+-- Traversals skip inlines when a document has no notes (see jog.lua), so
+-- keep has_notes current if a filter creates a note after the flags pass.
+do
+  local orig_note = pandoc.Note
+  pandoc.Note = function(...)
+    flags.has_notes = true
+    return orig_note(...)
+  end
+  local orig_read = pandoc.read
+  pandoc.read = function(text, ...)
+    if type(text) ~= "string" or text:find("^", 1, true) then
+      flags.has_notes = true
+    end
+    return orig_read(text, ...)
+  end
+end
+
 function compute_flags()
   local table_pattern = _quarto.modules.patterns.html_table
   local table_tag_pattern = _quarto.modules.patterns.html_table_tag_name

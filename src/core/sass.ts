@@ -4,7 +4,7 @@
  * Copyright (C) 2020-2022 Posit Software, PBC
  */
 
-import { existsSync } from "../deno_ral/fs.ts";
+import { existsSync, walkSync } from "../deno_ral/fs.ts";
 import { join } from "../deno_ral/path.ts";
 
 import { quartoCacheDir } from "./appdirs.ts";
@@ -362,6 +362,49 @@ const memoizedGetVarsBlock = memoizeStringFunction([
   "cssVarsBlock",
 ], (input: string) => Promise.resolve(cssVarsBlock(input)));
 
+// Fingerprint of the files reachable from the load paths (path, size, mtime),
+// or undefined if some @import in the input can't be resolved in them, in
+// which case the persistent cache can't be trusted.
+const kImportRegex = /@import\s+([^;]+);/g;
+function importResolvable(target: string, loadPaths: string[]) {
+  if (/^(url\(|https?:)/.test(target) || target.endsWith(".css")) {
+    return true; // plain CSS imports are not inlined by sass
+  }
+  const dir = target.includes("/") ? target.slice(0, target.lastIndexOf("/") + 1) : "";
+  const base = target.slice(dir.length);
+  const candidates = [
+    target, `${target}.scss`, `${dir}_${base}.scss`, `${target}/_index.scss`,
+    `${target}/index.scss`, `${target}.sass`, `${dir}_${base}.sass`,
+  ];
+  return loadPaths.some((lp) => candidates.some((c) => existsSync(join(lp, c))));
+}
+const fingerprintCache = new Map<string, string>();
+function loadPathsFingerprint(input: string, loadPaths: string[]) {
+  for (const m of input.matchAll(kImportRegex)) {
+    for (const raw of m[1].split(",")) {
+      const target = raw.trim().replace(/^["']|["']$/g, "");
+      if (target && !importResolvable(target, loadPaths)) {
+        return undefined;
+      }
+    }
+  }
+  const key = ld.uniq(loadPaths).sort().join("\n");
+  const cached = fingerprintCache.get(key);
+  if (cached !== undefined) return cached;
+  const parts: string[] = [];
+  for (const lp of ld.uniq(loadPaths).sort()) {
+    if (!existsSync(lp)) continue;
+    for (const entry of walkSync(lp, { includeDirs: false })) {
+      const st = Deno.statSync(entry.path);
+      parts.push(`${entry.path}:${st.size}:${st.mtime?.getTime()}`);
+    }
+  }
+  parts.sort();
+  const result = parts.join("\n");
+  fingerprintCache.set(key, result);
+  return result;
+}
+
 export async function compileWithCache(
   input: string,
   loadPaths: string[],
@@ -371,9 +414,9 @@ export async function compileWithCache(
   const { temp } = project;
   const {
     compressed,
-    cacheIdentifier,
     addVarsBlock,
   } = options || {};
+  let cacheIdentifier = options?.cacheIdentifier;
 
   const handleVarsBlock = async (input: string) => {
     if (!addVarsBlock) {
@@ -400,10 +443,20 @@ export async function compileWithCache(
   };
 
   if (cacheIdentifier) {
-    // If there are imports, the computed input Hash is incorrect
-    // so we should be using a session cache which will cache
-    // across renders, but not persistently
-    const useSessionCache = input.match(/@import/);
+    // If there are imports, the input hash alone doesn't capture the
+    // imported files. When every import resolves within the load paths,
+    // fold a fingerprint of those files into the identifier so the
+    // persistent cache stays correct. Otherwise fall back to a session
+    // cache, which caches across renders in one process but not persistently.
+    let useSessionCache = false;
+    if (input.match(/@import/)) {
+      const fingerprint = loadPathsFingerprint(input, loadPaths);
+      if (fingerprint === undefined) {
+        useSessionCache = true;
+      } else {
+        cacheIdentifier = cacheIdentifier + "|" + fingerprint;
+      }
+    }
 
     // check the cache
     const cacheDir = useSessionCache

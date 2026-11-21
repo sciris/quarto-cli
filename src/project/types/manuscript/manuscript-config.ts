@@ -83,7 +83,9 @@ export const computeProjectArticleFile = (
   return defaultRenderFile;
 };
 
-const codeHintRegexes = [/`+{[^\.]+.*}/, /.*"cell_type"\s*:\s*"code".*/];
+// Same matches as /`+{[^\.]+.*}/ and /.*"cell_type"\s*:\s*"code".*/, without
+// the leading .* that makes each test scan every line quadratically
+const codeHintRegexes = [/`\{[^.].*\}/, /"cell_type"\s*:\s*"code"/];
 export const hasComputations = async (file: string) => {
   const reader = await Deno.open(file);
   try {
