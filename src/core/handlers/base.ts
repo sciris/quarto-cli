@@ -86,6 +86,7 @@ import {
   isBlockShortcode,
 } from "../lib/parse-shortcode.ts";
 import { standaloneInclude } from "./include-standalone.ts";
+import { codeFenceTracker } from "./include-paths.ts";
 import { LocalizedError } from "../lib/located-error.ts";
 
 const handlers: Record<string, LanguageHandler> = {};
@@ -363,7 +364,9 @@ const processMarkdownIncludes = async (
     }
     const lines = mappedLines(newCells[i], true);
     let foundShortcodes = false;
+    const isCode = codeFenceTracker();
     for (let j = 0; j < lines.length; ++j) {
+      const inCode = isCode(lines[j].value);
       try {
         const shortcode = isBlockShortcode(lines[j].value);
         if (shortcode && shortcode.name === "include") {
@@ -375,7 +378,11 @@ const processMarkdownIncludes = async (
           if (filename) {
             includeState.includes.push({ source: filename, target: param });
           }
-          lines[j] = await standaloneInclude(includeHandler.context, param);
+          lines[j] = await standaloneInclude(
+            includeHandler.context,
+            param,
+            inCode,
+          );
         }
       } catch (e) {
         if (e instanceof InvalidShortcodeError) {

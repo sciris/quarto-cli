@@ -1,0 +1,13 @@
+---
+title: Parts
+---
+
+> {{< meta title >}}
+
+::: {.callout-note}
+{{< include ../parts/_part.md >}}
+:::
+
+```markdown
+{{< include ../parts/_part.md >}}
+```

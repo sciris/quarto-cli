@@ -542,9 +542,13 @@ export async function projectResolveFullMarkdownForFile(
   try {
     const result = await expandIncludes(markdown, options, file);
     cache.fullMarkdown = result;
-    cache.sourceMtime = currentMtime;
-    cache.sourceSize = currentSize;
     cache.includeMap = options.state?.include.includes as FileInclusion[];
+    // Links in included files can depend on the project's other pages, so
+    // expand them again if the list of pages isn't known yet
+    const provisional = project.files.input.length === 0 &&
+      cache.includeMap?.length > 0;
+    cache.sourceMtime = provisional ? undefined : currentMtime;
+    cache.sourceSize = provisional ? undefined : currentSize;
     return result;
   } finally {
     temp.cleanup();

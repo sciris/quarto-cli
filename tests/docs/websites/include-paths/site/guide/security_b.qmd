@@ -1,0 +1,5 @@
+---
+pagetitle: Security b
+---
+
+{{< include ../../SECURITY.md >}}

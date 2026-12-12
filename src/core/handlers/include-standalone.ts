@@ -16,12 +16,17 @@ import {
 
 import { rangedLines } from "../lib/ranged-text.ts";
 import { isBlockShortcode } from "../lib/parse-shortcode.ts";
+import { dirname, relative, resolve } from "../../deno_ral/path.ts";
+import { pathWithForwardSlashes, safeExistsSync } from "../path.ts";
+import { codeFenceTracker, includePathFixer } from "./include-paths.ts";
 
 export const standaloneInclude = async (
   handlerContext: LanguageCellHandlerContext,
   filename: string,
+  inCode = false, // whether the include is inside a code block
 ): Promise<MappedString> => {
   const source = handlerContext.options.context.target.source;
+  const project = handlerContext.options.context.project;
   const retrievedFiles: string[] = [source];
 
   const textFragments: EitherString[] = [];
@@ -35,7 +40,18 @@ export const standaloneInclude = async (
   }
   const includeState = handlerContext.options.state.include as IncludeState;
 
-  const retrieveInclude = async (filename: string) => {
+  // A nested include is relative to the main file, or failing that, to the
+  // file that contains it
+  const resolveNested = (filename: string, parent: string) => {
+    const nested = resolve(dirname(parent), filename);
+    return filename.startsWith("/") ||
+        safeExistsSync(handlerContext.resolvePath(filename)) ||
+        !safeExistsSync(nested)
+      ? filename
+      : pathWithForwardSlashes(relative(dirname(source), nested));
+  };
+
+  const retrieveInclude = async (filename: string, inCode: boolean) => {
     const path = handlerContext.resolvePath(filename);
 
     if (retrievedFiles.indexOf(path) !== -1) {
@@ -61,10 +77,17 @@ export const standaloneInclude = async (
       throw new Error(errMsg.join("\n"));
     }
 
-    retrievedFiles.push(filename);
+    retrievedFiles.push(path);
 
+    const fixPaths = includePathFixer(
+      source,
+      path,
+      project.isSingleFile ? undefined : project,
+    );
+    const isCode = codeFenceTracker();
     let rangeStart = 0;
     for (const { substring, range } of rangedLines(includeSrc.value)) {
+      const lineInCode = isCode(substring) || inCode;
       const m = isBlockShortcode(substring);
       if (m && m.name.toLocaleLowerCase() === "include") {
         textFragments.push(
@@ -79,8 +102,19 @@ export const standaloneInclude = async (
           throw new Error("Include directive needs file parameter");
         }
 
-        includeState.includes.push({ source: filename, target: params[0] });
-        await retrieveInclude(params[0]);
+        const target = resolveNested(params[0], path);
+        includeState.includes.push({ source: filename, target });
+        await retrieveInclude(target, lineInCode);
+      } else if (fixPaths && !lineInCode) {
+        for (const { start, end, value } of fixPaths(substring)) {
+          textFragments.push(
+            mappedString(includeSrc, [
+              { start: rangeStart, end: range.start + start },
+              value,
+            ]),
+          );
+          rangeStart = range.start + end;
+        }
       }
     }
     if (rangeStart !== includeSrc.value.length) {
@@ -96,7 +130,7 @@ export const standaloneInclude = async (
     retrievedFiles.pop();
   };
 
-  await retrieveInclude(filename);
+  await retrieveInclude(filename, inCode);
 
   return Promise.resolve(mappedConcat(textFragments));
 };
