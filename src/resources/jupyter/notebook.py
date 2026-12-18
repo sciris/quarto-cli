@@ -2,6 +2,7 @@
 
 import os
 import re
+import time
 import atexit
 import glob
 import sys
@@ -136,6 +137,24 @@ def set_env_vars(options):
         os.environ["QUARTO_FIG_FORMAT"] = options["fig_format"]
 
 
+def open_cache(path, attempts=20):
+    """
+    The Jupyter cache at path, created if need be. Pages rendered in parallel (--jobs) that find no
+    cache all try to create its database at once, and all but one fail ("table settings already
+    exists"); so each tries again until the cache that one created can be read.
+    """
+    for attempt in range(attempts):
+        try:
+            nb_cache = get_cache(path)
+            nb_cache.get_cache_limit() # Creates the database, or reads it
+            return nb_cache
+        except Exception:
+            if attempt == attempts - 1:
+                raise
+            trace(f"cache busy (another job is creating it), trying again: attempt {attempt + 2} of {attempts}")
+            time.sleep(0.05 * (attempt + 1))
+
+
 def retrieve_nb_from_cache(nb, status, input, **kwargs):
     cache = kwargs["cache"]
     # are we using the cache, if so connect to the cache, and then if we aren't in 'refresh'
@@ -149,7 +168,7 @@ def retrieve_nb_from_cache(nb, status, input, **kwargs):
         trace("getting cache")
         # Respect env var used to modify default cache dir
         # https://jupyter-cache.readthedocs.io/en/latest/using/cli.html
-        nb_cache = get_cache(os.getenv("JUPYTERCACHE", ".jupyter_cache"))
+        nb_cache = open_cache(os.getenv("JUPYTERCACHE", ".jupyter_cache"))
         if not cache == "refresh":
             cached_nb = nb_from_cache(nb, nb_cache)
             if cached_nb:
