@@ -34,7 +34,7 @@
     "esbuild": "0.28.1",
     "fontoxpath": "3.29.1",
     "js-yaml": "4.1.1",
-    "lodash": "4.17.21",
+    "lodash": "4.18.1",
     "moment-guess": "1.2.4",
     "pdfjs-dist": "4.9.155",
     "scss-parser": "1.0.6",
